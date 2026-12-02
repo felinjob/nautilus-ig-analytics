@@ -1,0 +1,27 @@
+# Segredos e variáveis locais
+.env
+.env.*
+!.env.example
+
+# Dados locais, warehouse e exports privados
+data/
+*.duckdb
+*.duckdb.wal
+
+# Ambientes e caches Python
+.venv/
+__pycache__/
+*.pyc
+.ruff_cache/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Dependências e builds Node.js / Next.js
+node_modules/
+.next/
+*.tsbuildinfo
+
+# Logs e sistema
+*.log
+.DS_Store
+Thumbs.db

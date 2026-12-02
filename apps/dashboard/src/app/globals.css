@@ -1,0 +1,95 @@
+@import "tailwindcss";
+
+@theme {
+  --color-abyss-950: oklch(0.13 0.02 250);
+  --color-abyss-900: oklch(0.17 0.025 250);
+  --color-abyss-800: oklch(0.24 0.03 250);
+  --color-sonar-cyan: oklch(0.76 0.14 215);
+  --color-brass-gold: oklch(0.80 0.14 85);
+  --color-kelp-green: oklch(0.72 0.16 155);
+  --color-flare-red: oklch(0.65 0.21 25);
+  --color-salt-100: oklch(0.95 0.01 250);
+  --color-salt-400: oklch(0.68 0.02 250);
+}
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  background-color: var(--color-abyss-950);
+  color: var(--color-salt-100);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Cabeçalho institucional visível apenas na impressão */
+.print-only-header {
+  display: none;
+}
+
+/* Modo Relatório Diretoria (@media print) */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm 12mm;
+  }
+
+  :root {
+    color-scheme: light;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-header {
+    display: flex !important;
+    border-bottom: 2px solid #0f2942 !important;
+    padding-bottom: 10px !important;
+    margin-bottom: 16px !important;
+    color: #0f172a !important;
+  }
+
+  .telemetry-card {
+    background: #ffffff !important;
+    border: 1px solid #cbd5e1 !important;
+    color: #0f172a !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+
+  .telemetry-card h1,
+  .telemetry-card h2,
+  .telemetry-card h3,
+  .telemetry-card p,
+  .telemetry-card td,
+  .telemetry-card th,
+  .telemetry-card span {
+    color: #0f172a !important;
+  }
+
+  .telemetry-muted {
+    color: #475569 !important;
+  }
+
+  table {
+    border-collapse: collapse !important;
+  }
+
+  th,
+  td {
+    border-color: #cbd5e1 !important;
+  }
+}
