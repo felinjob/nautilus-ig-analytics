@@ -35,10 +35,15 @@ import {
 } from "@/shared/lib/format";
 import {
   CHART_AXIS_STROKE,
+  CHART_BAR_CURSOR,
   CHART_GRID_STROKE,
   CHART_LEGEND_STYLE,
+  CHART_LINE_CURSOR,
+  CHART_TOOLTIP_ITEM_STYLE,
+  CHART_TOOLTIP_LABEL_STYLE,
   CHART_TOOLTIP_STYLE,
 } from "@/shared/ui/chartTheme";
+import { ChartTooltipCard } from "@/shared/ui/ChartTooltipCard";
 import { KpiCard } from "@/shared/ui/KpiCard";
 import { SectionCard } from "@/shared/ui/SectionCard";
 
@@ -80,6 +85,8 @@ export function ExecutivePulseView({ data }: ExecutivePulseViewProps) {
           date: formatDateShort(d.full_date),
           reach: d.reach,
           ma7,
+          stl_expected_reach: d.stl_expected_reach ?? null,
+          modified_z_score: d.modified_z_score ?? null,
           anomaly_type: d.anomaly_type ?? "normal",
         };
       }),
@@ -146,10 +153,16 @@ export function ExecutivePulseView({ data }: ExecutivePulseViewProps) {
         <KpiCard
           label="Cliques na Bio (90d)"
           value={formatInt(s90.total_bio_taps)}
-          badge={account?.website?.startsWith("https://") ? "HTTPS OK" : "HTTP sem SSL"}
+          badge={
+            !account?.website
+              ? "Sem site"
+              : account.website.startsWith("https://")
+                ? "HTTPS OK"
+                : "HTTP sem SSL"
+          }
           subtitle={
             s90.total_bio_taps === 0
-              ? "Gargalo nº 1: zero cliques em pescaicrj.com — ver Auditoria SEO"
+              ? "Gargalo nº 1: zero cliques na bio — ver Auditoria SEO e Comment-to-DM"
               : "Taxa de conversão da bio sobre alcance"
           }
           tone={s90.total_bio_taps === 0 ? "red" : "green"}
@@ -188,7 +201,51 @@ export function ExecutivePulseView({ data }: ExecutivePulseViewProps) {
                   minTickGap={22}
                 />
                 <YAxis stroke={CHART_AXIS_STROKE} tick={{ fontSize: 11 }} />
-                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
+                <Tooltip
+                  cursor={CHART_LINE_CURSOR}
+                  content={({ active, payload }) => {
+                    const pt = payload?.[0]?.payload as (typeof dailyChartData)[number] | undefined;
+                    if (!active || !pt) return null;
+                    const badge =
+                      pt.anomaly_type === "spike"
+                        ? `▲ Pico (M=${pt.modified_z_score})`
+                        : pt.anomaly_type === "drop"
+                          ? `▼ Queda (M=${pt.modified_z_score})`
+                          : undefined;
+                    return (
+                      <ChartTooltipCard
+                        title={`Dia ${pt.date}`}
+                        badge={badge}
+                        badgeClassName={
+                          pt.anomaly_type === "spike"
+                            ? "border-brass-gold/40 bg-brass-gold/15 text-brass-gold"
+                            : "border-flare-red/40 bg-flare-red/15 text-flare-red"
+                        }
+                        rows={[
+                          {
+                            label: "Reach Diário",
+                            value: formatInt(pt.reach),
+                            valueClassName: "text-sonar-cyan",
+                          },
+                          {
+                            label: "Média Móvel 7d",
+                            value: formatInt(pt.ma7),
+                            valueClassName: "text-brass-gold",
+                          },
+                          ...(pt.stl_expected_reach !== null
+                            ? [
+                                {
+                                  label: "Esperado STL",
+                                  value: formatInt(Math.round(pt.stl_expected_reach)),
+                                  valueClassName: "text-salt-400",
+                                },
+                              ]
+                            : []),
+                        ]}
+                      />
+                    );
+                  }}
+                />
                 <Legend wrapperStyle={CHART_LEGEND_STYLE} />
                 <Area
                   type="monotone"
@@ -244,8 +301,42 @@ export function ExecutivePulseView({ data }: ExecutivePulseViewProps) {
                   interval={2}
                 />
                 <YAxis stroke={CHART_AXIS_STROKE} tick={{ fontSize: 11 }} />
-                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
-                <Bar dataKey="avg_online_followers" name="Seguidores Online" radius={[3, 3, 0, 0]}>
+                <Tooltip
+                  cursor={CHART_BAR_CURSOR}
+                  content={({ active, payload }) => {
+                    const pt = payload?.[0]?.payload as (typeof online_hours)[number] | undefined;
+                    if (!active || !pt) return null;
+                    const isPrime = pt.hour_brt >= 18 && pt.hour_brt <= 21;
+                    return (
+                      <ChartTooltipCard
+                        title={`${pt.hour_label} (BRT)`}
+                        badge={isPrime ? "Horário Nobre" : undefined}
+                        badgeClassName="border-brass-gold/40 bg-brass-gold/15 text-brass-gold"
+                        rows={[
+                          {
+                            label: "Seguidores Online",
+                            value: pt.avg_online_followers.toLocaleString("pt-BR", {
+                              minimumFractionDigits: 1,
+                              maximumFractionDigits: 1,
+                            }),
+                            valueClassName: isPrime ? "text-brass-gold" : "text-kelp-green",
+                          },
+                          {
+                            label: "Dias Amostrados",
+                            value: `${pt.days_sampled} dias`,
+                            valueClassName: "text-salt-400",
+                          },
+                        ]}
+                      />
+                    );
+                  }}
+                />
+                <Bar
+                  dataKey="avg_online_followers"
+                  name="Seguidores Online"
+                  fill="var(--color-kelp-green)"
+                  radius={[3, 3, 0, 0]}
+                >
                   {online_hours.map((entry) => {
                     const isPrime = entry.hour_brt >= 18 && entry.hour_brt <= 21;
                     return (
@@ -277,7 +368,12 @@ export function ExecutivePulseView({ data }: ExecutivePulseViewProps) {
                 <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} />
                 <XAxis dataKey="name" stroke={CHART_AXIS_STROKE} tick={{ fontSize: 11 }} />
                 <YAxis stroke={CHART_AXIS_STROKE} tick={{ fontSize: 11 }} />
-                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
+                <Tooltip
+                  cursor={CHART_BAR_CURSOR}
+                  contentStyle={CHART_TOOLTIP_STYLE}
+                  labelStyle={CHART_TOOLTIP_LABEL_STYLE}
+                  itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+                />
                 <Bar
                   dataKey="views"
                   name="Views"
@@ -305,7 +401,12 @@ export function ExecutivePulseView({ data }: ExecutivePulseViewProps) {
                 <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} />
                 <XAxis dataKey="periodo" stroke={CHART_AXIS_STROKE} tick={{ fontSize: 11 }} />
                 <YAxis stroke={CHART_AXIS_STROKE} tick={{ fontSize: 11 }} />
-                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
+                <Tooltip
+                  cursor={CHART_BAR_CURSOR}
+                  contentStyle={CHART_TOOLTIP_STYLE}
+                  labelStyle={CHART_TOOLTIP_LABEL_STYLE}
+                  itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+                />
                 <Legend wrapperStyle={CHART_LEGEND_STYLE} />
                 <Bar
                   dataKey="reach_follower"
@@ -431,7 +532,12 @@ export function ExecutivePulseView({ data }: ExecutivePulseViewProps) {
                 <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} />
                 <XAxis dataKey="label" stroke={CHART_AXIS_STROKE} tick={{ fontSize: 11 }} />
                 <YAxis stroke={CHART_AXIS_STROKE} tick={{ fontSize: 11 }} />
-                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
+                <Tooltip
+                  cursor={CHART_BAR_CURSOR}
+                  contentStyle={CHART_TOOLTIP_STYLE}
+                  labelStyle={CHART_TOOLTIP_LABEL_STYLE}
+                  itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+                />
                 <Bar
                   dataKey="count"
                   name={demoMode === "engaged" ? "Contas Engajadas" : "Seguidores"}
@@ -471,7 +577,12 @@ export function ExecutivePulseView({ data }: ExecutivePulseViewProps) {
                   stroke={CHART_AXIS_STROKE}
                   tick={{ fontSize: 11 }}
                 />
-                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
+                <Tooltip
+                  cursor={CHART_BAR_CURSOR}
+                  contentStyle={CHART_TOOLTIP_STYLE}
+                  labelStyle={CHART_TOOLTIP_LABEL_STYLE}
+                  itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+                />
                 <Bar
                   dataKey="count"
                   name={demoMode === "engaged" ? "Contas Engajadas" : "Seguidores"}

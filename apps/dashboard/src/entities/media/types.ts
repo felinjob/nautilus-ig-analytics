@@ -160,6 +160,9 @@ export interface MediaItem {
   editorial_pillar: string;
   fishing_modality: string;
   caption_preview: string;
+  caption_length?: number;
+  has_question_prompt?: boolean;
+  generic_hashtags_count?: number;
   permalink: string | null;
   cohort_label: string | null;
   post_age_days: number;
@@ -190,11 +193,55 @@ export interface MediaItem {
   quadrant: ReelQuadrantTag | null;
 }
 
+export interface FormatBreakoutItem {
+  format_key: string;
+  label: string;
+  n_posts: number;
+  med_reach: number | null;
+  breakout_count: number;
+  breakout_rate_pct: number;
+  reach_rate_of_followers_pct: number | null;
+  benchmark_reach_rate_pct: number;
+  med_save_rate_pct: number | null;
+  med_er_reach_pct: number | null;
+}
+
+export interface FormatBreakoutAnalysis {
+  account_tier: string;
+  own_median_reach: number;
+  breakout_threshold_reach: number;
+  formats: FormatBreakoutItem[];
+}
+
+export interface CarouselDepthBand {
+  band: string;
+  n_posts: number;
+  med_reach: number | null;
+  med_save_rate_pct: number | null;
+  med_er_reach_pct: number | null;
+  breakout_rate_pct: number;
+}
+
+export interface CaptionEngagementSignals {
+  with_prompt_count: number;
+  without_prompt_count: number;
+  med_comments_with_prompt: number | null;
+  med_comments_without_prompt: number | null;
+  prompt_comment_multiplier: number | null;
+  deep_caption_400_plus_count: number;
+  deep_caption_med_reach: number | null;
+  short_caption_med_reach: number | null;
+  generic_hashtags_posts_count: number;
+}
+
 export interface EditorialResponse {
   maturity_summary: MaturitySummary;
   pillars_vs_target: PillarMetric[];
   modalities: ModalityMetric[];
   formats: FormatMetric[];
+  format_breakout_analysis?: FormatBreakoutAnalysis;
+  carousel_depth_analysis?: CarouselDepthBand[];
+  caption_engagement_signals?: CaptionEngagementSignals;
   collab_comparison: CollabComparison;
   statistical_validation: StatisticalValidation;
   reels_summary: ReelsSummary;
@@ -227,9 +274,17 @@ export interface ComplianceAlert {
   reasons: string[];
 }
 
+export interface GovernanceCadenceItem {
+  frequency: string;
+  indicator: string;
+  target: string;
+  action: string;
+}
+
 export interface ComplianceResponse {
   summary: ComplianceSummary;
   alerts: ComplianceAlert[];
+  governance_cadence?: GovernanceCadenceItem[];
   insights_markdown: string;
   insights_updated_at: string | null;
 }

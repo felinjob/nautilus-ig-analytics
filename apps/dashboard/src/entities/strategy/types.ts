@@ -103,8 +103,26 @@ export interface FrozenBaselineRow {
   med_watch_sec: number | null;
 }
 
+export interface AccountTierFormatComparison {
+  format: string;
+  own_reach_rate_pct: number | null;
+  benchmark_reach_rate_pct: number;
+  n_posts: number;
+}
+
+export interface AccountTierBenchmark {
+  tier: string;
+  followers_count: number;
+  recommended_mix: string;
+  implication: string;
+  avg_skip_rate_benchmark_pct: number;
+  own_skip_rate_pct: number;
+  formats: AccountTierFormatComparison[];
+}
+
 export interface StrategyResponse {
   decision_matrix: DecisionMatrixItem[];
+  account_tier_benchmark?: AccountTierBenchmark;
   frozen_baseline_90d: FrozenBaselineRow[];
   profile_seo: ProfileSeoAudit;
   caption_seo_summary: CaptionSeoSummary;

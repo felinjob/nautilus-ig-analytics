@@ -38,8 +38,11 @@ import {
 } from "@/shared/lib/format";
 import {
   CHART_AXIS_STROKE,
+  CHART_BAR_CURSOR,
   CHART_GRID_STROKE,
   CHART_LEGEND_STYLE,
+  CHART_TOOLTIP_ITEM_STYLE,
+  CHART_TOOLTIP_LABEL_STYLE,
   CHART_TOOLTIP_STYLE,
 } from "@/shared/ui/chartTheme";
 import { KpiCard } from "@/shared/ui/KpiCard";
@@ -120,7 +123,7 @@ export function WarRoomView({ mediaCatalog, storiesComments }: WarRoomViewProps)
           label="Stories Analisados (Zero-Inflated)"
           value={formatInt(ss.total_stories)}
           badge={`${formatPct(ss.active_reply_share_pct, 1)} c/ >=1 resp.`}
-          subtitle={`Taxa ponderada: ${formatPct(ss.weighted_reply_rate_pct, 2)} · Melhor: ${ss.best_duration_bucket ?? "—"}`}
+          subtitle={`Taxa pond.: ${formatPct(ss.weighted_reply_rate_pct, 2)} (ref. 2026: 1–3% · 2–7 frames/dia)`}
           tone="cyan"
           icon={<Video className="h-4 w-4" />}
         />
@@ -226,6 +229,13 @@ export function WarRoomView({ mediaCatalog, storiesComments }: WarRoomViewProps)
               </tr>
             </thead>
             <tbody className="divide-y divide-abyss-800/60 tabular-nums">
+              {visibleMedia.length === 0 ? (
+                <tr>
+                  <td colSpan={13} className="py-8 text-center text-xs text-salt-400">
+                    Nenhuma mídia encontrada para os filtros selecionados.
+                  </td>
+                </tr>
+              ) : null}
               {visibleMedia.map((m) => (
                 <tr key={m.ig_media_id} className="hover:bg-abyss-950/60">
                   <td className="whitespace-nowrap py-2.5 pr-3 text-salt-400">
@@ -364,7 +374,12 @@ export function WarRoomView({ mediaCatalog, storiesComments }: WarRoomViewProps)
                   stroke="var(--color-brass-gold)"
                   tick={{ fontSize: 11 }}
                 />
-                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
+                <Tooltip
+                  cursor={CHART_BAR_CURSOR}
+                  contentStyle={CHART_TOOLTIP_STYLE}
+                  labelStyle={CHART_TOOLTIP_LABEL_STYLE}
+                  itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+                />
                 <Legend wrapperStyle={CHART_LEGEND_STYLE} />
                 <Bar
                   yAxisId="left"
@@ -409,7 +424,12 @@ export function WarRoomView({ mediaCatalog, storiesComments }: WarRoomViewProps)
                   stroke="var(--color-kelp-green)"
                   tick={{ fontSize: 11 }}
                 />
-                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
+                <Tooltip
+                  cursor={CHART_BAR_CURSOR}
+                  contentStyle={CHART_TOOLTIP_STYLE}
+                  labelStyle={CHART_TOOLTIP_LABEL_STYLE}
+                  itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+                />
                 <Legend wrapperStyle={CHART_LEGEND_STYLE} />
                 <Bar
                   yAxisId="left"
@@ -454,7 +474,12 @@ export function WarRoomView({ mediaCatalog, storiesComments }: WarRoomViewProps)
                   stroke={CHART_AXIS_STROKE}
                   tick={{ fontSize: 11 }}
                 />
-                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
+                <Tooltip
+                  cursor={CHART_BAR_CURSOR}
+                  contentStyle={CHART_TOOLTIP_STYLE}
+                  labelStyle={CHART_TOOLTIP_LABEL_STYLE}
+                  itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+                />
                 <Bar
                   dataKey="count"
                   name="Comentários"

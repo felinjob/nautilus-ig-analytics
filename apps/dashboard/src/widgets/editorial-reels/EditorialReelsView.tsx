@@ -30,10 +30,15 @@ import {
 } from "@/shared/lib/format";
 import {
   CHART_AXIS_STROKE,
+  CHART_BAR_CURSOR,
   CHART_GRID_STROKE,
   CHART_LEGEND_STYLE,
+  CHART_LINE_CURSOR,
+  CHART_TOOLTIP_ITEM_STYLE,
+  CHART_TOOLTIP_LABEL_STYLE,
   CHART_TOOLTIP_STYLE,
 } from "@/shared/ui/chartTheme";
+import { ChartTooltipCard } from "@/shared/ui/ChartTooltipCard";
 import { KpiCard } from "@/shared/ui/KpiCard";
 import { SectionCard } from "@/shared/ui/SectionCard";
 
@@ -93,6 +98,9 @@ export function EditorialReelsView({ data }: EditorialReelsViewProps) {
     pillars_vs_target,
     modalities,
     formats,
+    format_breakout_analysis,
+    carousel_depth_analysis,
+    caption_engagement_signals,
     collab_comparison,
     statistical_validation,
     reels_summary,
@@ -135,9 +143,16 @@ export function EditorialReelsView({ data }: EditorialReelsViewProps) {
         views: r.views ?? 0,
         replay: r.replay_ratio ?? 1,
         modality: formatModality(r.fishing_modality),
+        quadrantCode: r.quadrant?.code ?? "",
+        quadrantLabel: r.quadrant?.label ?? "—",
       })),
     [reels]
   );
+
+  const maxSkipDomain = useMemo(() => {
+    const maxSkip = reelsScatterData.reduce((acc, r) => Math.max(acc, r.skip_rate), 75);
+    return Math.ceil(Math.max(82, maxSkip + 5) / 5) * 5;
+  }, [reelsScatterData]);
 
   const topReels = useMemo(
     () =>
@@ -218,7 +233,12 @@ export function EditorialReelsView({ data }: EditorialReelsViewProps) {
                   stroke={CHART_AXIS_STROKE}
                   tick={{ fontSize: 11 }}
                 />
-                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
+                <Tooltip
+                  cursor={CHART_BAR_CURSOR}
+                  contentStyle={CHART_TOOLTIP_STYLE}
+                  labelStyle={CHART_TOOLTIP_LABEL_STYLE}
+                  itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+                />
                 <Legend wrapperStyle={CHART_LEGEND_STYLE} />
                 <Bar
                   dataKey="real_share_pct"
@@ -243,15 +263,15 @@ export function EditorialReelsView({ data }: EditorialReelsViewProps) {
         >
           <div className="h-72 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <ScatterChart margin={{ top: 10, right: 18, left: 0, bottom: 8 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--color-abyss-800)" />
+              <ScatterChart margin={{ top: 22, right: 20, left: 0, bottom: 8 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} />
                 <XAxis
                   type="number"
                   dataKey="skip_rate"
                   name="Skip Rate"
                   unit="%"
-                  domain={[0, 82]}
-                  stroke="var(--color-salt-400)"
+                  domain={[0, maxSkipDomain]}
+                  stroke={CHART_AXIS_STROKE}
                   tick={{ fontSize: 11 }}
                 />
                 <YAxis
@@ -259,7 +279,7 @@ export function EditorialReelsView({ data }: EditorialReelsViewProps) {
                   dataKey="watch_sec"
                   name="Watch Time"
                   unit="s"
-                  stroke="var(--color-salt-400)"
+                  stroke={CHART_AXIS_STROKE}
                   tick={{ fontSize: 11 }}
                 />
                 <ZAxis type="number" dataKey="views" range={[50, 360]} name="Views" />
@@ -267,35 +287,107 @@ export function EditorialReelsView({ data }: EditorialReelsViewProps) {
                   x={50}
                   stroke="var(--color-kelp-green)"
                   strokeDasharray="3 3"
-                  label={{ value: "Elite 50%", fill: "var(--color-kelp-green)", fontSize: 10 }}
+                  label={{
+                    value: "Elite 50%",
+                    position: "top",
+                    fill: "var(--color-kelp-green)",
+                    fontSize: 10,
+                  }}
                 />
                 <ReferenceLine
                   x={60}
                   stroke="var(--color-flare-red)"
                   strokeDasharray="4 4"
-                  label={{ value: "Meta 60%", fill: "var(--color-flare-red)", fontSize: 10 }}
+                  label={{
+                    value: "Meta 60%",
+                    position: "top",
+                    fill: "var(--color-flare-red)",
+                    fontSize: 10,
+                  }}
                 />
                 <ReferenceLine
                   x={65.5}
-                  stroke="var(--color-salt-400)"
+                  stroke={CHART_AXIS_STROKE}
                   strokeDasharray="2 2"
-                  label={{ value: "1K-5K", fill: "var(--color-salt-400)", fontSize: 9 }}
+                  label={{
+                    value: "1K–5K",
+                    position: "insideBottomRight",
+                    fill: CHART_AXIS_STROKE,
+                    fontSize: 9,
+                  }}
                 />
                 <ReferenceLine
                   y={8.5}
                   stroke="var(--color-brass-gold)"
                   strokeDasharray="4 4"
-                  label={{ value: "8,5s", fill: "var(--color-brass-gold)", fontSize: 10 }}
+                  label={{
+                    value: "Meta 8,5s",
+                    position: "insideTopLeft",
+                    fill: "var(--color-brass-gold)",
+                    fontSize: 10,
+                  }}
                 />
-                <Tooltip cursor={{ strokeDasharray: "3 3" }} contentStyle={CHART_TOOLTIP_STYLE} />
-                <Scatter name="Reels" data={reelsScatterData}>
+                <Tooltip
+                  cursor={CHART_LINE_CURSOR}
+                  content={({ active, payload }) => {
+                    const pt = payload?.[0]?.payload as (typeof reelsScatterData)[number] | undefined;
+                    if (!active || !pt) return null;
+                    const badgeClass =
+                      pt.quadrantCode === "Q1_VENCEDOR"
+                        ? "border-kelp-green/40 bg-kelp-green/15 text-kelp-green"
+                        : pt.quadrantCode === "Q2_MIOLO_FORTE_GANCHO_FRACO"
+                          ? "border-sonar-cyan/40 bg-sonar-cyan/15 text-sonar-cyan"
+                          : pt.quadrantCode === "Q3_ISCO_SEM_ENTREGA"
+                            ? "border-brass-gold/40 bg-brass-gold/15 text-brass-gold"
+                            : "border-flare-red/40 bg-flare-red/15 text-flare-red";
+                    return (
+                      <ChartTooltipCard
+                        title={pt.caption.length > 52 ? `${pt.caption.slice(0, 52)}…` : pt.caption}
+                        subtitle={`${pt.published} · ${pt.modality}`}
+                        badge={pt.quadrantLabel.split("·")[0]?.trim()}
+                        badgeClassName={badgeClass}
+                        rows={[
+                          {
+                            label: "Skip Rate (0–3s)",
+                            value: formatPct(pt.skip_rate, 1),
+                            valueClassName:
+                              pt.skip_rate < 50
+                                ? "text-kelp-green"
+                                : pt.skip_rate < 60
+                                  ? "text-sonar-cyan"
+                                  : "text-flare-red",
+                          },
+                          {
+                            label: "Watch Time",
+                            value: `${pt.watch_sec.toFixed(2)}s`,
+                            valueClassName:
+                              pt.watch_sec >= 8.5 ? "text-kelp-green" : "text-brass-gold",
+                          },
+                          {
+                            label: "Views",
+                            value: formatInt(pt.views),
+                            valueClassName: "text-salt-100",
+                          },
+                          {
+                            label: "Replay Ratio",
+                            value: formatMultiplier(pt.replay),
+                            valueClassName: "text-sonar-cyan",
+                          },
+                        ]}
+                      />
+                    );
+                  }}
+                />
+                <Scatter name="Reels" data={reelsScatterData} fill="var(--color-sonar-cyan)">
                   {reelsScatterData.map((entry) => {
                     const color =
-                      entry.skip_rate < 50 && entry.watch_sec > 8.5
+                      entry.quadrantCode === "Q1_VENCEDOR"
                         ? "var(--color-kelp-green)"
-                        : entry.skip_rate <= 60
+                        : entry.quadrantCode === "Q2_MIOLO_FORTE_GANCHO_FRACO"
                           ? "var(--color-sonar-cyan)"
-                          : "var(--color-flare-red)";
+                          : entry.quadrantCode === "Q3_ISCO_SEM_ENTREGA"
+                            ? "var(--color-brass-gold)"
+                            : "var(--color-flare-red)";
                     return <Cell key={entry.id} fill={color} fillOpacity={0.85} />;
                   })}
                 </Scatter>
@@ -583,6 +675,138 @@ export function EditorialReelsView({ data }: EditorialReelsViewProps) {
             </table>
           </div>
         </SectionCard>
+      ) : null}
+
+      {/* Breakout 2026 (2× Mediana), Profundidade de Carrosséis (até 20 slides) & Sinais de Legenda */}
+      {format_breakout_analysis && carousel_depth_analysis && caption_engagement_signals ? (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+          <SectionCard
+            title="Breakout por Formato (≥ 2× Mediana)"
+            subtitle={`Piso breakout: ${formatInt(format_breakout_analysis.breakout_threshold_reach)} reach · Porte ${format_breakout_analysis.account_tier}`}
+          >
+            <div className="space-y-2.5 tabular-nums text-xs">
+              {format_breakout_analysis.formats.map((f) => (
+                <div
+                  key={f.format_key}
+                  className="rounded-lg border border-abyss-800 bg-abyss-950 p-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-salt-100">
+                      {f.label} <span className="text-salt-400">({f.n_posts})</span>
+                    </span>
+                    <span className="rounded bg-sonar-cyan/15 px-1.5 py-0.5 text-[11px] font-bold text-sonar-cyan">
+                      Breakout {formatPct(f.breakout_rate_pct, 1)}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 flex items-center justify-between text-[11px] text-salt-400">
+                    <span>
+                      Alcance/Base:{" "}
+                      <strong className="text-kelp-green">
+                        {formatPct(f.reach_rate_of_followers_pct, 1)}
+                      </strong>{" "}
+                      (ref. {formatPct(f.benchmark_reach_rate_pct, 1)})
+                    </span>
+                    <span>Save {formatPct(f.med_save_rate_pct, 2)}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </SectionCard>
+
+          <SectionCard
+            title="Profundidade de Carrosséis (Limite 20 Slides)"
+            subtitle="Estudo Eden (655k carrosséis 2026): 11–20 slides elevam breakout a 32,2% (só 16,7% usam)"
+          >
+            <div className="space-y-2.5 tabular-nums text-xs">
+              {carousel_depth_analysis.map((band) => (
+                <div
+                  key={band.band}
+                  className="rounded-lg border border-abyss-800 bg-abyss-950 p-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-salt-100">{band.band}</span>
+                    <span className="text-[11px] text-salt-400">{band.n_posts} posts</span>
+                  </div>
+                  {band.n_posts > 0 ? (
+                    <div className="mt-1.5 flex items-center justify-between text-[11px] text-salt-400">
+                      <span>Reach {formatInt(band.med_reach)}</span>
+                      <span>
+                        Save{" "}
+                        <strong className="text-brass-gold">
+                          {formatPct(band.med_save_rate_pct, 2)}
+                        </strong>
+                      </span>
+                      <span>
+                        Breakout{" "}
+                        <strong className="text-sonar-cyan">
+                          {formatPct(band.breakout_rate_pct, 1)}
+                        </strong>
+                      </span>
+                    </div>
+                  ) : (
+                    <p className="mt-1 text-[11px] text-brass-gold">
+                      Oportunidade inexplorada — testar guias de 11–20 slides!
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          </SectionCard>
+
+          <SectionCard
+            title="Sinais de Legenda 2026 (Conversa & SEO)"
+            subtitle="Metricool 2026: perguntas +37% comentários · Legendas ≥400 chars ampliam indexação Google"
+          >
+            <div className="space-y-2.5 tabular-nums text-xs">
+              <div className="rounded-lg border border-abyss-800 bg-abyss-950 p-3">
+                <p className="text-[11px] text-salt-400">Pergunta / Convite à Conversa</p>
+                <div className="mt-1 flex items-baseline justify-between">
+                  <span className="font-semibold text-salt-100">
+                    {formatInt(caption_engagement_signals.med_comments_with_prompt)} vs.{" "}
+                    {formatInt(caption_engagement_signals.med_comments_without_prompt)} coment.
+                  </span>
+                  <span className="rounded bg-kelp-green/15 px-1.5 py-0.5 text-[11px] font-bold text-kelp-green">
+                    {formatMultiplier(caption_engagement_signals.prompt_comment_multiplier)}
+                  </span>
+                </div>
+                <p className="mt-1 text-[10px] text-salt-400">
+                  {caption_engagement_signals.with_prompt_count} posts c/ pergunta vs.{" "}
+                  {caption_engagement_signals.without_prompt_count} sem pergunta
+                </p>
+              </div>
+
+              <div className="rounded-lg border border-abyss-800 bg-abyss-950 p-3">
+                <p className="text-[11px] text-salt-400">Legendas Profundas (≥ 400 chars)</p>
+                <div className="mt-1 flex items-baseline justify-between">
+                  <span className="font-semibold text-sonar-cyan">
+                    {caption_engagement_signals.deep_caption_400_plus_count} posts
+                  </span>
+                  <span className="text-[11px] text-salt-400">
+                    Reach {formatInt(caption_engagement_signals.deep_caption_med_reach)} vs.{" "}
+                    {formatInt(caption_engagement_signals.short_caption_med_reach)} (curtas)
+                  </span>
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-abyss-800 bg-abyss-950 p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] text-salt-400">
+                    Posts c/ Hashtags Genéricas (#reels/#explore)
+                  </span>
+                  <span
+                    className={`font-bold ${
+                      caption_engagement_signals.generic_hashtags_posts_count > 0
+                        ? "text-brass-gold"
+                        : "text-kelp-green"
+                    }`}
+                  >
+                    {caption_engagement_signals.generic_hashtags_posts_count}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </SectionCard>
+        </div>
       ) : null}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">

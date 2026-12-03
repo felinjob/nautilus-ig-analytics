@@ -18,9 +18,10 @@ import type { StrategyResponse } from "@/entities/strategy/types";
 import { formatInt, formatPct } from "@/shared/lib/format";
 import {
   CHART_AXIS_STROKE,
+  CHART_BAR_CURSOR,
   CHART_GRID_STROKE,
-  CHART_TOOLTIP_STYLE,
 } from "@/shared/ui/chartTheme";
+import { ChartTooltipCard } from "@/shared/ui/ChartTooltipCard";
 import { SectionCard } from "@/shared/ui/SectionCard";
 
 interface StrategyBenchmarksViewProps {
@@ -45,6 +46,7 @@ const STATUS_STYLES = {
 export function StrategyBenchmarksView({ data }: StrategyBenchmarksViewProps) {
   const {
     decision_matrix,
+    account_tier_benchmark,
     frozen_baseline_90d,
     competitor_benchmarks,
     seasonal_radar,
@@ -63,8 +65,10 @@ export function StrategyBenchmarksView({ data }: StrategyBenchmarksViewProps) {
         .map((b) => ({
           handle: `@${b.username}`,
           username: b.username,
+          peer_group: b.peer_group,
+          followers_count: b.followers_count,
           er_follower_pct: b.er_follower_pct ?? 0,
-          posts_per_week: b.posts_per_week ?? 0,
+          posts_per_week: b.posts_per_week,
         })),
     [competitor_benchmarks]
   );
@@ -122,6 +126,67 @@ export function StrategyBenchmarksView({ data }: StrategyBenchmarksViewProps) {
           })}
         </div>
       </SectionCard>
+
+      {/* 1A. Calibragem por Porte da Conta (Socialinsider 2026 — 9,8M posts) */}
+      {account_tier_benchmark ? (
+        <SectionCard
+          title={`Calibragem por Porte da Conta (${account_tier_benchmark.tier} Seguidores — Socialinsider 2026)`}
+          subtitle={account_tier_benchmark.implication}
+          action={
+            <span className="tabular-nums rounded-md border border-sonar-cyan/30 bg-sonar-cyan/10 px-2.5 py-1 text-[11px] font-semibold text-sonar-cyan">
+              Base atual: {formatInt(account_tier_benchmark.followers_count)} seg.
+            </span>
+          }
+        >
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              {account_tier_benchmark.formats.map((item) => {
+                const own = item.own_reach_rate_pct;
+                const above = own !== null && own >= item.benchmark_reach_rate_pct;
+                return (
+                  <div
+                    key={item.format}
+                    className="rounded-lg border border-abyss-800 bg-abyss-950 p-3 text-xs tabular-nums"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-salt-100">
+                        {item.format} <span className="text-salt-400">(n={item.n_posts})</span>
+                      </span>
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                          above
+                            ? "bg-kelp-green/15 text-kelp-green"
+                            : "bg-brass-gold/15 text-brass-gold"
+                        }`}
+                      >
+                        {above ? "Acima do Porte" : "Abaixo do Porte"}
+                      </span>
+                    </div>
+                    <div className="mt-2 flex items-baseline justify-between">
+                      <span className="text-lg font-bold text-sonar-cyan">
+                        {formatPct(own, 2)}
+                      </span>
+                      <span className="text-[11px] text-salt-400">
+                        Ref. {account_tier_benchmark.tier}:{" "}
+                        <strong className="text-salt-100">
+                          {formatPct(item.benchmark_reach_rate_pct, 2)}
+                        </strong>
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[10px] text-salt-400">
+                      Alcance mediano ÷ base de seguidores
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+            <p className="rounded-lg border border-abyss-800/80 bg-abyss-950/60 px-3 py-2 text-[11px] text-salt-400">
+              <strong className="text-brass-gold">Mix recomendado para o porte:</strong>{" "}
+              {account_tier_benchmark.recommended_mix}
+            </p>
+          </div>
+        </SectionCard>
+      ) : null}
 
       {/* 1B. Linha de Base Congelada para Ciclos de Experimentação (4 Semanas) */}
       <SectionCard
@@ -192,7 +257,7 @@ export function StrategyBenchmarksView({ data }: StrategyBenchmarksViewProps) {
               <BarChart
                 data={benchChartData}
                 layout="vertical"
-                margin={{ top: 4, right: 16, left: 18, bottom: 4 }}
+                margin={{ top: 20, right: 16, left: 18, bottom: 4 }}
               >
                 <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} />
                 <XAxis
@@ -212,10 +277,56 @@ export function StrategyBenchmarksView({ data }: StrategyBenchmarksViewProps) {
                   x={1.3}
                   stroke="var(--color-kelp-green)"
                   strokeDasharray="3 3"
-                  label={{ value: "Esportes 1,3%", fill: "var(--color-kelp-green)", fontSize: 9 }}
+                  label={{
+                    value: "Esportes 1,3%",
+                    position: "top",
+                    fill: "var(--color-kelp-green)",
+                    fontSize: 9,
+                  }}
                 />
-                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
-                <Bar dataKey="er_follower_pct" name="ER / Seguidor (%)" radius={[0, 4, 4, 0]}>
+                <Tooltip
+                  cursor={CHART_BAR_CURSOR}
+                  content={({ active, payload }) => {
+                    const pt = payload?.[0]?.payload as (typeof benchChartData)[number] | undefined;
+                    if (!active || !pt) return null;
+                    const isSelf = pt.username === "pesca.icrj";
+                    return (
+                      <ChartTooltipCard
+                        title={pt.handle}
+                        subtitle={pt.peer_group}
+                        badge={isSelf ? "Você" : undefined}
+                        badgeClassName="border-brass-gold/40 bg-brass-gold/15 text-brass-gold"
+                        rows={[
+                          {
+                            label: "ER / Seguidor",
+                            value: formatPct(pt.er_follower_pct, 2),
+                            valueClassName:
+                              pt.er_follower_pct >= 1.3 ? "text-kelp-green" : "text-sonar-cyan",
+                          },
+                          {
+                            label: "Seguidores",
+                            value: formatInt(pt.followers_count),
+                            valueClassName: "text-salt-100",
+                          },
+                          {
+                            label: "Cadência",
+                            value:
+                              pt.posts_per_week !== null
+                                ? `${pt.posts_per_week.toFixed(2)} posts/sem`
+                                : "—",
+                            valueClassName: "text-salt-400",
+                          },
+                        ]}
+                      />
+                    );
+                  }}
+                />
+                <Bar
+                  dataKey="er_follower_pct"
+                  name="ER / Seguidor (%)"
+                  fill="var(--color-sonar-cyan)"
+                  radius={[0, 4, 4, 0]}
+                >
                   {benchChartData.map((entry) => (
                     <Cell
                       key={entry.username}

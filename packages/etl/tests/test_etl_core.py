@@ -37,9 +37,16 @@ from src.ingest.repository import (
     upsert_window_summary,
 )
 from src.ingest.stories_seed import seed_stories_from_csv
-from src.transform.classifier import audit_profile_seo, classify_media, count_hashtags
+from src.transform.classifier import (
+    audit_profile_seo,
+    classify_media,
+    count_hashtags,
+    find_generic_hashtags,
+    has_conversation_prompt,
+)
 from src.transform.lgpd import hash_author_lgpd, scrub_comment_lgpd
 from src.transform.nlp import classify_comment_intent, tokenize_clean
+from src.transform.strategy_playbook import resolve_account_tier
 
 
 class TransformAndLgpdTests(unittest.TestCase):
@@ -103,6 +110,16 @@ class TransformAndLgpdTests(unittest.TestCase):
             website="https://pescaicrj.com",
         )
         self.assertEqual(audit["score_pct"], 100.0)
+        self.assertEqual(audit["total_checks"], 7)
+
+        self.assertEqual(
+            find_generic_hashtags("Teste #reels #PescaICRJ #Explore"),
+            ["#reels", "#Explore"],
+        )
+        self.assertTrue(has_conversation_prompt("Qual sua espécie favorita no RJ?"))
+        self.assertFalse(has_conversation_prompt("Resultado oficial da 1a etapa."))
+        self.assertEqual(resolve_account_tier(3200)["tier"], "1K – 5K")
+        self.assertEqual(resolve_account_tier(75000)["tier"], "50K – 100K")
 
 
 class MetaClientTests(unittest.TestCase):

@@ -38,7 +38,7 @@ export function ComplianceBriefingView({
   profileSeo,
   dmTemplates,
 }: ComplianceBriefingViewProps) {
-  const { summary, alerts, insights_markdown, insights_updated_at } = data;
+  const { summary, alerts, governance_cadence, insights_markdown, insights_updated_at } = data;
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const handleCopy = async (key: string, value: string) => {
@@ -218,6 +218,13 @@ export function ComplianceBriefingView({
               </tr>
             </thead>
             <tbody className="divide-y divide-abyss-800/60 tabular-nums">
+              {alerts.length === 0 ? (
+                <tr>
+                  <td colSpan={11} className="py-8 text-center text-xs text-kelp-green">
+                    Nenhum post fora das regras de compliance (≤ 5 hashtags e áudio comercial limpo).
+                  </td>
+                </tr>
+              ) : null}
               {alerts.map((item) => (
                 <tr key={item.ig_media_id} className="hover:bg-abyss-950/60">
                   <td className="whitespace-nowrap py-2.5 pr-3 text-salt-400">
@@ -318,6 +325,46 @@ export function ComplianceBriefingView({
           </table>
         </div>
       </SectionCard>
+
+      {governance_cadence && governance_cadence.length > 0 ? (
+        <SectionCard
+          title="Cadência de Governança, Search Console & Risco 2026"
+          subtitle="Rotina fixa semanal (15 min) e mensal — inclui fim de quick-reply DM (out/2026), direitos musicais e SPA/MF Brasil"
+        >
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-abyss-800 text-[11px] uppercase tracking-wider text-salt-400">
+                  <th className="py-2 pr-3">Frequência</th>
+                  <th className="px-2 py-2">Indicador / Auditoria</th>
+                  <th className="px-2 py-2">Referência Prática 2026</th>
+                  <th className="pl-2 py-2">Ação Corretiva Imediata</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-abyss-800/60">
+                {governance_cadence.map((row) => (
+                  <tr key={row.indicator} className="hover:bg-abyss-950/60">
+                    <td className="whitespace-nowrap py-2.5 pr-3">
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                          row.frequency.startsWith("Semanal")
+                            ? "bg-sonar-cyan/15 text-sonar-cyan"
+                            : "bg-brass-gold/15 text-brass-gold"
+                        }`}
+                      >
+                        {row.frequency}
+                      </span>
+                    </td>
+                    <td className="px-2 py-2.5 font-semibold text-salt-100">{row.indicator}</td>
+                    <td className="px-2 py-2.5 text-salt-400">{row.target}</td>
+                    <td className="pl-2 py-2.5 text-salt-100/90">{row.action}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </SectionCard>
+      ) : null}
 
       <SectionCard
         title="Briefing Executivo Semanal (insights_semana.md)"

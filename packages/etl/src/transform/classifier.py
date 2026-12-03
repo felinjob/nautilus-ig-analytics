@@ -210,6 +210,17 @@ class MediaClassification:
 
 
 RE_HASHTAG = re.compile(r"(?<!\w)#[A-Za-z0-9_À-ÿ]+")
+GENERIC_HASHTAGS: frozenset[str] = frozenset(
+    {
+        "reels", "reelsinstagram", "reel", "explore", "explorepage", "viral",
+        "fyp", "foryou", "foryoupage", "instagram", "instagood", "photooftheday",
+        "trending", "feed", "post", "video", "follow", "like", "likes",
+    }
+)
+RE_CONVERSATION_CTA = re.compile(
+    r"\?|\b(comente|comenta|conta\s+aqui|diz\s+ai|me\s+conta|qual\s+voce|"
+    r"o\s+que\s+voce\s+acha|voce\s+ja|ja\s+pescou|marca\s+aqui|envie|manda\s+no)\b"
+)
 
 
 def count_hashtags(caption: str | None) -> int:
@@ -217,6 +228,26 @@ def count_hashtags(caption: str | None) -> int:
     if not caption:
         return 0
     return len(RE_HASHTAG.findall(caption))
+
+
+def find_generic_hashtags(caption: str | None) -> list[str]:
+    """Identifica hashtags genéricas de baixo poder de distribuição (ex.: #reels, #explore)."""
+    if not caption:
+        return []
+    found: list[str] = []
+    for raw in RE_HASHTAG.findall(caption):
+        slug = normalize_text(raw.lstrip("#"))
+        if slug in GENERIC_HASHTAGS:
+            found.append(raw)
+    return found
+
+
+def has_conversation_prompt(caption: str | None) -> bool:
+    """Detecta perguntas ou convites explícitos à conversa na legenda (Metricool 2026)."""
+    if not caption:
+        return False
+    norm = normalize_text(caption)
+    return bool(RE_CONVERSATION_CTA.search(norm))
 
 
 def detect_external_collab(owner_username: str | None) -> bool:
@@ -298,6 +329,8 @@ def audit_profile_seo(
         for cta in ("inscric", "calendario", "acesse", "confira", "link", "pescaicrj")
     )
     has_https_website = bool(website and website.strip().startswith("https://"))
+    bio_hashtags = count_hashtags(biography)
+    has_no_bio_hashtags = bio_hashtags == 0
 
     checks = [
         {
@@ -308,7 +341,10 @@ def audit_profile_seo(
         },
         {
             "id": "bio_heritage",
-            "label": "Autoridade histórica na 1ª linha ('desde 1934')",
+            "label": (
+                "Autoridade histórica & status operacional na 1ª linha "
+                "('desde 1934' — GEO/ChatGPT)"
+            ),
             "passed": has_1934_authority,
             "current": "Presente" if has_1934_authority else "Ausente na bio",
         },
@@ -325,8 +361,18 @@ def audit_profile_seo(
             "current": "Presente" if has_locations else "Ausente na bio",
         },
         {
+            "id": "bio_no_hashtags",
+            "label": "Bio limpa sem #hashtags clicáveis (evita fuga do visitante do perfil)",
+            "passed": has_no_bio_hashtags,
+            "current": (
+                "Limpa (0 hashtags)"
+                if has_no_bio_hashtags
+                else f"{bio_hashtags} hashtag(s) na bio"
+            ),
+        },
+        {
             "id": "bio_cta",
-            "label": "Chamada para ação (CTA) apontando para inscrições/calendário",
+            "label": "Chamada para ação (CTA) apontando para inscrições/calendário ou DM",
             "passed": has_cta,
             "current": "Presente" if has_cta else "Ausente (explica 0 cliques na bio)",
         },

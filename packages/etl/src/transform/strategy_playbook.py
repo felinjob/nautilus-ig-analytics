@@ -261,3 +261,150 @@ COMPETITOR_WATCHLIST: tuple[tuple[str, str], ...] = (
     ("leogafanha", "Criadores Água Salgada RJ"),
     ("fabio_baca", "Criadores Pesca Brasil"),
 )
+
+# Benchmarks empíricos 2026 por porte de conta (Socialinsider 2026 — 9,8M posts)
+ACCOUNT_TIER_BENCHMARKS_2026: tuple[dict[str, Any], ...] = (
+    {
+        "tier": "1K – 5K",
+        "min_followers": 0,
+        "max_followers": 5000,
+        "reels_reach_rate_pct": 9.78,
+        "carousel_reach_rate_pct": 8.80,
+        "image_reach_rate_pct": 7.00,
+        "avg_skip_rate_pct": 65.50,
+        "recommended_mix": (
+            "50–60% Reels (30s–179s + Trial Reels) · "
+            "25–35% Carrosséis (8–20 slides) · 10–15% Fundo/Avisos"
+        ),
+        "implication": (
+            "Priorizar Reels + Trial Reels para romper a bolha inicial e "
+            "Carrosséis 8–20 slides para salvamentos."
+        ),
+    },
+    {
+        "tier": "5K – 10K",
+        "min_followers": 5001,
+        "max_followers": 10000,
+        "reels_reach_rate_pct": 7.55,
+        "carousel_reach_rate_pct": 7.40,
+        "image_reach_rate_pct": 6.35,
+        "avg_skip_rate_pct": 65.30,
+        "recommended_mix": (
+            "50–60% Reels de descoberta · 25–35% Carrosséis salváveis · 10–15% Fundo/Avisos"
+        ),
+        "implication": "Equilibrar Reels de descoberta com carrosséis salváveis de 8–20 slides.",
+    },
+    {
+        "tier": "10K – 50K",
+        "min_followers": 10001,
+        "max_followers": 50000,
+        "reels_reach_rate_pct": 7.10,
+        "carousel_reach_rate_pct": 6.40,
+        "image_reach_rate_pct": 5.50,
+        "avg_skip_rate_pct": 63.40,
+        "recommended_mix": "50% Reels & Séries (Linked Reels) · 35% Carrosséis · 15% Conversão DM",
+        "implication": (
+            "Consolidar séries recorrentes (Linked Reels) e automação de DM (Comment-to-DM)."
+        ),
+    },
+    {
+        "tier": "50K – 100K",
+        "min_followers": 50001,
+        "max_followers": 100000,
+        "reels_reach_rate_pct": 5.60,
+        "carousel_reach_rate_pct": 5.85,
+        "image_reach_rate_pct": 4.70,
+        "avg_skip_rate_pct": 62.60,
+        "recommended_mix": "40–50% Reels · 35–45% Carrosséis longos (10–20 slides) · 10–15% Fundo",
+        "implication": (
+            "Carrosséis já superam Reels em alcance relativo; ampliar proporção de 10–20 slides."
+        ),
+    },
+    {
+        "tier": "100K – 1M",
+        "min_followers": 100001,
+        "max_followers": 100000000,
+        "reels_reach_rate_pct": 5.00,
+        "carousel_reach_rate_pct": 6.00,
+        "image_reach_rate_pct": 5.00,
+        "avg_skip_rate_pct": 60.50,
+        "recommended_mix": "40% Reels · 45% Carrosséis profundos · 15% Fundo & Partnership Ads",
+        "implication": "Carrosséis viram motor principal de alcance e retenção da base.",
+    },
+)
+
+
+def resolve_account_tier(followers_count: int) -> dict[str, Any]:
+    """Retorna o benchmark Socialinsider 2026 correspondente ao porte da conta."""
+    for spec in ACCOUNT_TIER_BENCHMARKS_2026:
+        if spec["min_followers"] <= followers_count <= spec["max_followers"]:
+            return dict(spec)
+    return dict(ACCOUNT_TIER_BENCHMARKS_2026[0])
+
+
+# Cadência de Governança & Auditoria Técnica 2026 (Framework 4 Camadas)
+GOVERNANCE_CADENCE_2026: tuple[dict[str, str], ...] = (
+    {
+        "frequency": "Semanal (15 min)",
+        "indicator": "Skip Rate (0–3s) & Curva no Edits",
+        "target": "< 40% saudável · < 50% elite · > 50–60% alerta (média marcas: 60–65%)",
+        "action": (
+            "Regravar apenas os 3s iniciais com gancho visual + promessa direta e "
+            "retestar em Trial Reel."
+        ),
+    },
+    {
+        "frequency": "Semanal (15 min)",
+        "indicator": "Sends/Reach & Save Rate (Dark Social)",
+        "target": "Superar a mediana dos últimos 30d da própria conta",
+        "action": (
+            "Dobrar pilares acima da mediana; transformar temas de alto save em "
+            "Carrosséis de 11–20 slides."
+        ),
+    },
+    {
+        "frequency": "Semanal (15 min)",
+        "indicator": "Story Reply Rate & Retenção de Frames",
+        "target": "Respostas 1%–3%+ do alcance · Conclusão 65–70%+ · Saída 1º frame < 24%",
+        "action": (
+            "Encurtar sequências para 2–7 frames/dia, vídeos < 10s legendados e "
+            "abrir com enquete/gancho."
+        ),
+    },
+    {
+        "frequency": "Mensal",
+        "indicator": "Conversão DM (Comment-to-DM) & WhatsApp",
+        "target": (
+            "1ª resposta < 10–30s · Limite oficial 750 resp./h · "
+            "Sem botões quick-reply (out/2026)"
+        ),
+        "action": (
+            "Usar gatilho de palavra-chave nos comentários pedindo digitação de contato "
+            "ou ponte para WhatsApp."
+        ),
+    },
+    {
+        "frequency": "Mensal",
+        "indicator": "Google Search Console (Instagram) & GEO",
+        "target": (
+            "Crescimento de impressões/cliques no Google e Bio atualizada p/ ChatGPT "
+            "(42% citações)"
+        ),
+        "action": (
+            "Conectar perfil como platform property no Search Console; manter legendas "
+            "400+ chars e Alt Text."
+        ),
+    },
+    {
+        "frequency": "Mensal",
+        "indicator": "Account Status, Direitos Musicais & SPA/MF",
+        "target": (
+            "Selos verdes em Status da Conta · 0 faixas MUSIC comerciais · "
+            "0 sorteios sem SPA/MF"
+        ),
+        "action": (
+            "Revisar elegibilidade de recomendação; usar só Meta Sound Collection/Original "
+            "e evitar sorteios irregulares."
+        ),
+    },
+)

@@ -26,11 +26,17 @@ from src.analytics.stats_engine import (
 )
 from src.api.cache import FileFingerprintCache, open_readonly_with_retry
 from src.config import MONOREPO_ROOT
-from src.transform.classifier import audit_profile_seo
+from src.transform.classifier import (
+    audit_profile_seo,
+    find_generic_hashtags,
+    has_conversation_prompt,
+)
 from src.transform.nlp import INTENT_ORDER, classify_comment_intent, tokenize_clean
 from src.transform.strategy_playbook import (
+    GOVERNANCE_CADENCE_2026,
     MONTHLY_CALENDAR_ICRJ,
     TOURNAMENT_10_DAY_PLAYBOOK,
+    resolve_account_tier,
 )
 
 INSIGHTS_MD_PATH = MONOREPO_ROOT / "data" / "warehouse" / "insights_semana.md"
@@ -250,7 +256,8 @@ def _load_catalog(conn: duckdb.DuckDBPyConnection) -> tuple[int, list[dict[str, 
             c.views, c.reach, c.likes, c.comments, c.shares, c.saved, c.reposts,
             c.follows, c.profile_visits,
             c.reels_avg_watch_time_ms, c.reels_total_view_time_ms, c.reels_skip_rate,
-            c.total_views, c.paid_views
+            c.total_views, c.paid_views,
+            m.caption
         FROM dim_media m
         JOIN latest_cohort c ON m.media_sk = c.media_sk
         ORDER BY m.published_at_brt DESC
@@ -272,6 +279,10 @@ def _load_catalog(conn: duckdb.DuckDBPyConnection) -> tuple[int, list[dict[str, 
         skip_rate = float(r[29]) if r[29] is not None else None
         total_views = int(r[30]) if r[30] is not None else views
         paid_views = int(r[31]) if r[31] is not None else 0
+        raw_caption = str(r[32] or "")
+        caption_length = len(raw_caption.strip())
+        has_question_prompt = has_conversation_prompt(raw_caption)
+        generic_hashtags_count = len(find_generic_hashtags(raw_caption))
         post_age_days = int(r[17] or 0)
         pub_iso = _iso_or_none(r[5])
         pub_date_key = pub_iso[:10] if pub_iso else ""
@@ -326,6 +337,9 @@ def _load_catalog(conn: duckdb.DuckDBPyConnection) -> tuple[int, list[dict[str, 
                 "editorial_pillar": str(r[12]),
                 "fishing_modality": str(r[13]),
                 "caption_preview": r[14] or "",
+                "caption_length": caption_length,
+                "has_question_prompt": has_question_prompt,
+                "generic_hashtags_count": generic_hashtags_count,
                 "permalink": r[15],
                 "cohort_label": r[16],
                 "post_age_days": post_age_days,
@@ -595,7 +609,7 @@ def build_overview(db_path: Path) -> dict[str, Any]:
 
 def build_editorial(db_path: Path) -> dict[str, Any]:
     def _compute() -> dict[str, Any]:
-        _, catalog = _get_cached_catalog(db_path)
+        followers_count, catalog = _get_cached_catalog(db_path)
 
         mature_catalog = [m for m in catalog if m["is_mature"]]
         immature_count = len(catalog) - len(mature_catalog)
@@ -813,11 +827,133 @@ def build_editorial(db_path: Path) -> dict[str, Any]:
             ],
         }
 
+        # Breakout (>= 2x mediana de alcance próprio — estudo Eden/Buffer 2026)
+        own_median_reach = _safe_median([m["reach"] for m in mature_own]) or 0.0
+        breakout_threshold = round(own_median_reach * 2.0, 1)
+        tier_bench = resolve_account_tier(followers_count)
+
+        def _fmt_bucket(
+            key: str,
+            label: str,
+            items: list[dict[str, Any]],
+            bench_reach_rate: float,
+        ) -> dict[str, Any]:
+            med_r = _safe_median([m["reach"] for m in items])
+            breakouts = (
+                sum(1 for m in items if (m["reach"] or 0) >= breakout_threshold)
+                if breakout_threshold > 0
+                else 0
+            )
+            reach_rate_pct = (
+                round(med_r / followers_count * 100.0, 2)
+                if (med_r is not None and followers_count > 0)
+                else None
+            )
+            return {
+                "format_key": key,
+                "label": label,
+                "n_posts": len(items),
+                "med_reach": med_r,
+                "breakout_count": breakouts,
+                "breakout_rate_pct": round(breakouts / len(items) * 100.0, 1) if items else 0.0,
+                "reach_rate_of_followers_pct": reach_rate_pct,
+                "benchmark_reach_rate_pct": bench_reach_rate,
+                "med_save_rate_pct": _safe_median([m["save_rate_pct"] for m in items]),
+                "med_er_reach_pct": _safe_median([m["er_reach_pct"] for m in items]),
+            }
+
+        own_reels = [m for m in mature_own if m["media_product_type"] == "REELS"]
+        own_carousels = [
+            m
+            for m in mature_own
+            if m["media_product_type"] != "REELS" and m["media_type"] == "CAROUSEL_ALBUM"
+        ]
+        own_images = [
+            m
+            for m in mature_own
+            if m["media_product_type"] != "REELS" and m["media_type"] == "IMAGE"
+        ]
+        format_breakout_analysis = {
+            "account_tier": tier_bench["tier"],
+            "own_median_reach": own_median_reach,
+            "breakout_threshold_reach": breakout_threshold,
+            "formats": [
+                _fmt_bucket("REELS", "Reels", own_reels, tier_bench["reels_reach_rate_pct"]),
+                _fmt_bucket(
+                    "CAROUSEL_ALBUM",
+                    "Carrosséis",
+                    own_carousels,
+                    tier_bench["carousel_reach_rate_pct"],
+                ),
+                _fmt_bucket(
+                    "IMAGE", "Imagens Únicas", own_images, tier_bench["image_reach_rate_pct"]
+                ),
+            ],
+        }
+
+        # Profundidade de Carrosséis (2–5 vs 6–10 vs 11–20 slides — Eden 655k carrosséis 2026)
+        carousel_bands = [
+            ("2–5 slides", lambda c: 2 <= c <= 5),
+            ("6–10 slides", lambda c: 6 <= c <= 10),
+            ("11–20 slides (Breakout 2026)", lambda c: c >= 11),
+        ]
+        carousel_depth_analysis = []
+        for band_label, pred in carousel_bands:
+            grp = [
+                m
+                for m in own_carousels
+                if m["carousel_children_count"] is not None
+                and pred(int(m["carousel_children_count"]))
+            ]
+            b_cnt = (
+                sum(1 for m in grp if (m["reach"] or 0) >= breakout_threshold)
+                if breakout_threshold > 0
+                else 0
+            )
+            carousel_depth_analysis.append(
+                {
+                    "band": band_label,
+                    "n_posts": len(grp),
+                    "med_reach": _safe_median([m["reach"] for m in grp]),
+                    "med_save_rate_pct": _safe_median([m["save_rate_pct"] for m in grp]),
+                    "med_er_reach_pct": _safe_median([m["er_reach_pct"] for m in grp]),
+                    "breakout_rate_pct": round(b_cnt / len(grp) * 100.0, 1) if grp else 0.0,
+                }
+            )
+
+        # Sinais de Legenda 2026 (Perguntas/CTA + Legendas 400+ chars + Hashtags Genéricas)
+        with_prompt = [m for m in mature_own if m["has_question_prompt"]]
+        without_prompt = [m for m in mature_own if not m["has_question_prompt"]]
+        med_c_prompt = _safe_median([m["comments"] for m in with_prompt])
+        med_c_no_prompt = _safe_median([m["comments"] for m in without_prompt])
+        deep_captions = [m for m in mature_own if m["caption_length"] >= 400]
+        short_captions = [m for m in mature_own if m["caption_length"] < 140]
+        caption_engagement_signals = {
+            "with_prompt_count": len(with_prompt),
+            "without_prompt_count": len(without_prompt),
+            "med_comments_with_prompt": med_c_prompt,
+            "med_comments_without_prompt": med_c_no_prompt,
+            "prompt_comment_multiplier": (
+                round(med_c_prompt / med_c_no_prompt, 2)
+                if (med_c_prompt is not None and med_c_no_prompt and med_c_no_prompt > 0)
+                else None
+            ),
+            "deep_caption_400_plus_count": len(deep_captions),
+            "deep_caption_med_reach": _safe_median([m["reach"] for m in deep_captions]),
+            "short_caption_med_reach": _safe_median([m["reach"] for m in short_captions]),
+            "generic_hashtags_posts_count": sum(
+                1 for m in mature_own if m["generic_hashtags_count"] > 0
+            ),
+        }
+
         return {
             "maturity_summary": maturity_summary,
             "pillars_vs_target": pillars_vs_target,
             "modalities": modalities,
             "formats": formats,
+            "format_breakout_analysis": format_breakout_analysis,
+            "carousel_depth_analysis": carousel_depth_analysis,
+            "caption_engagement_signals": caption_engagement_signals,
             "collab_comparison": {
                 "solo": {
                     "posts": len(solo_items),
@@ -1177,21 +1313,70 @@ def build_strategy(db_path: Path) -> dict[str, Any]:
         )
         growth_sign = "+" if annual_growth_pct >= 0 else ""
 
+        tier_bench = resolve_account_tier(followers_count)
+        med_reach_reels = _safe_median([m["reach"] for m in reels])
+        med_reach_carousels = _safe_median([m["reach"] for m in carousels])
+        med_reach_images = _safe_median([m["reach"] for m in images])
+        account_tier_benchmark = {
+            "tier": tier_bench["tier"],
+            "followers_count": followers_count,
+            "recommended_mix": tier_bench["recommended_mix"],
+            "implication": tier_bench["implication"],
+            "avg_skip_rate_benchmark_pct": tier_bench["avg_skip_rate_pct"],
+            "own_skip_rate_pct": med_skip,
+            "formats": [
+                {
+                    "format": "Reels",
+                    "own_reach_rate_pct": (
+                        round(med_reach_reels / followers_count * 100.0, 2)
+                        if (med_reach_reels is not None and followers_count > 0)
+                        else None
+                    ),
+                    "benchmark_reach_rate_pct": tier_bench["reels_reach_rate_pct"],
+                    "n_posts": len(reels),
+                },
+                {
+                    "format": "Carrosséis",
+                    "own_reach_rate_pct": (
+                        round(med_reach_carousels / followers_count * 100.0, 2)
+                        if (med_reach_carousels is not None and followers_count > 0)
+                        else None
+                    ),
+                    "benchmark_reach_rate_pct": tier_bench["carousel_reach_rate_pct"],
+                    "n_posts": len(carousels),
+                },
+                {
+                    "format": "Imagens Únicas",
+                    "own_reach_rate_pct": (
+                        round(med_reach_images / followers_count * 100.0, 2)
+                        if (med_reach_images is not None and followers_count > 0)
+                        else None
+                    ),
+                    "benchmark_reach_rate_pct": tier_bench["image_reach_rate_pct"],
+                    "n_posts": len(images),
+                },
+            ],
+        }
+
         decision_matrix = [
             {
                 "id": "hook_strength",
                 "objective": "1. Força do Gancho (Reels 3s)",
                 "kpi_label": "Skip Rate Mediano",
                 "current_value": f"{med_skip:.1f}% (últ. 10: {last10_skip:.1f}%)",
-                "benchmark": "Meta < 60% | Elite < 50% (Mercado 1K-5K: 65,5%)",
+                "benchmark": (
+                    f"Meta < 60% | Elite < 50% "
+                    f"(Mercado {tier_bench['tier']}: {tier_bench['avg_skip_rate_pct']:.1f}%)"
+                ),
                 "status": "green" if med_skip < 50 else ("amber" if med_skip <= 60.5 else "red"),
                 "diagnosis": (
-                    f"Mediana em {med_skip:.1f}% frente à referência 1K–5K (65,5%), "
-                    f"com {elite_pct_int}% dos Reels na faixa elite (<50%)."
+                    f"Mediana em {med_skip:.1f}% frente à referência {tier_bench['tier']} "
+                    f"({tier_bench['avg_skip_rate_pct']:.1f}%), com {elite_pct_int}% na faixa "
+                    "elite (<50%)."
                 ),
                 "action": (
-                    "Cortar vinhetas estáticas; abrir no 1º segundo com fisgada, largada ou "
-                    "soltura + título fixo na tela e validar ganchos via Trial Reels."
+                    "Auditar curva de retenção no app Edits; abrir no 1ºs com movimento visual "
+                    "+ texto em tela e validar ganchos em 1–2 Trial Reels/semana."
                 ),
             },
             {
@@ -1199,60 +1384,60 @@ def build_strategy(db_path: Path) -> dict[str, Any]:
                 "objective": "2. Retenção Narrativa (Watch Time)",
                 "kpi_label": "Avg Watch Time + Replay",
                 "current_value": f"{med_watch_s:.2f}s · Replay {med_replay:.2f}x",
-                "benchmark": "Meta > 8,5s (Metricool 2026)",
+                "benchmark": "Meta > 8,5s | Janela ótima: 30s–179s (<3 min p/ descoberta)",
                 "status": "green" if med_watch_s >= 8.5 else "red",
                 "diagnosis": (
                     f"Retenção média em {med_watch_s:.2f}s "
                     f"({'+' if watch_diff_pct >= 0 else ''}{watch_diff_pct}% vs. meta de 8,5s). "
-                    "Quem ultrapassa o 3º segundo assiste até o fim e repete."
+                    "Reels entre 45s–179s maximizam alcance; acima de 180s cai -49,3% em não-seg."
                     if med_watch_s >= 8.5
                     else (
                         f"Retenção em {med_watch_s:.2f}s abaixo da meta de 8,5s — "
-                        "revisar ritmo e corte."
+                        "inserir 2–3 quebras narrativas e evitar introduções lentas."
                     )
                 ),
                 "action": (
-                    "Manter Reels de descoberta entre 15s e 45s com corte em loop "
-                    "e áudio original do mar."
+                    "Operar Reels de descoberta entre 30s e 179s (sem cruzar 3 min) "
+                    "com 2–3 pattern interrupts e áudio original do mar."
                 ),
             },
             {
                 "id": "unconnected_expansion",
-                "objective": "3. Expansão Não-Seguidores (DM)",
+                "objective": "3. Expansão Não-Seguidores (Dark Social / DM)",
                 "kpi_label": "Sends/Reach + % Não-Seguidor",
                 "current_value": f"{med_sends_pct:.2f}% sends · {nf_pct:.1f}% não-seg.",
-                "benchmark": "Sinal nº 1 Mosseri (out/2026)",
+                "benchmark": "Sinal nº 1 Mosseri (out/2026) · 84% usam DM no BR",
                 "status": "green" if nf_pct >= 65 and med_sends_pct >= 0.8 else "amber",
                 "diagnosis": (
                     f"{nf_pct:.1f}% do alcance vem de fora da base, impulsionado por "
-                    "compartilhamentos em grupos de tripulações."
+                    "encaminhamentos privados (Dark Social) em grupos de tripulações."
                 ),
                 "action": (
-                    "Adotar em toda pauta a pergunta: 'Qual comandante, marinheiro ou sócio "
+                    "Submeter cada pauta ao teste: 'Qual comandante, marinheiro ou sócio "
                     "encaminharia este post no Direct?'"
                 ),
             },
             {
                 "id": "mid_funnel_saves",
-                "objective": "4. Profundidade & Salvamentos",
+                "objective": "4. Profundidade & Salvamentos (Carrosséis 2026)",
                 "kpi_label": "Save Rate & Mix Carrossel",
                 "current_value": (
                     f"Carrossel {med_save_carousel:.2f}% vs. Imagem {med_save_image:.2f}% "
                     f"({len(carousels)} álbuns)"
                 ),
-                "benchmark": "Carrosséis geram até 9× mais saves (6–10 slides)",
+                "benchmark": "9× mais saves · 11–20 slides geram 32,2% breakout (Eden 2026)",
                 "status": "green" if len(carousels) >= 15 and med_save_carousel >= 1.0 else "amber",
                 "diagnosis": (
                     f"{len(carousels)} Carrosséis na amostra própria frente a {len(reels)} Reels — "
                     + (
-                        "mix saudável para salvamentos."
+                        "mix saudável; avançar guias completos para 11–20 slides."
                         if len(carousels) >= 15
-                        else "subutilizando o formato campeão de salvamentos."
+                        else "subutilizando o formato campeão de salvamentos e breakout."
                     )
                 ),
                 "action": (
-                    "Publicar toda segunda-feira Carrossel 4:5 (1080×1350, zona segura 1013px) com "
-                    "pódios, checklists Keep Fish Wet e calendários de defeso."
+                    "Publicar Carrossel 3:4 (1080×1440) ou 4:5 com 8–14 slides (até 20 em guias) "
+                    "+ 2º gancho no slide 2 e trilha sonora p/ entrar na aba Reels."
                 ),
             },
             {
@@ -1260,15 +1445,15 @@ def build_strategy(db_path: Path) -> dict[str, Any]:
                 "objective": "5. Engajamento Duplo (Alcance & Seguidor)",
                 "kpi_label": "ER/Alcance · ER/Seguidor",
                 "current_value": f"{med_er_reach:.2f}% reach · {med_er_fol:.2f}% seg.",
-                "benchmark": "ER/Reach ≥ 5,5% | ER/Seguidor Esportes ≥ 1,30%",
+                "benchmark": "ER/Reach ≥ 5,5% (Carrossel 6,9% Buffer) | ER/Seg. ≥ 1,30%",
                 "status": "green" if med_er_reach >= 5.5 and med_er_fol >= 1.3 else "amber",
                 "diagnosis": (
                     f"ER/Seguidor em {med_er_fol:.2f}% ({sports_ratio:.1f}× a mediana esportiva "
                     f"de 1,30%) e ER/Alcance em {med_er_reach:.2f}%."
                 ),
                 "action": (
-                    "Explicitar sempre ambas as fórmulas nos relatórios à "
-                    "Diretoria de Pesca e Comodoria."
+                    "Responder comentários (+21% engajamento Buffer 2026) e incluir perguntas "
+                    "autênticas na legenda (+37% comentários Metricool)."
                 ),
             },
             {
@@ -1278,43 +1463,44 @@ def build_strategy(db_path: Path) -> dict[str, Any]:
                 "current_value": (
                     f"{growth_sign}{annual_growth_pct:.1f}% a.a. · {cadence_90d} posts/sem."
                 ),
-                "benchmark": "+17% a +22% a.a. | Meta: 3 a 5 posts/semana",
+                "benchmark": "+17% a +22% a.a. | Meta: 3 a 5 posts/sem (dobra ritmo Buffer)",
                 "status": "green" if annual_growth_pct >= 17 and cadence_90d >= 3.0 else "amber",
                 "diagnosis": (
                     f"Crescimento anualizado em {growth_sign}{annual_growth_pct:.1f}% "
-                    f"(benchmark 1K–5K: 22%), com {cadence_note}"
+                    f"(90% das contas BR postam ≤1×/sem), com {cadence_note}"
                 ),
                 "action": (
-                    "Estabilizar grade Segunda (Carrossel), Quarta (Reel técnico/ciência) "
-                    "e Sexta (bastidor/prévia)."
+                    "Estabilizar grade 3–5×/sem: Segunda (Carrossel 8–14+ slides), "
+                    "Quarta (Reel técnico/ciência) e Sexta (bastidor/prévia + Trial Reel)."
                 ),
             },
             {
                 "id": "direct_conversion",
-                "objective": "7. Conversão Bio, SEO & DM",
+                "objective": "7. Conversão DM, Social SEO & GEO (Google/IA)",
                 "kpi_label": "Bio Taps (90d) + SEO Score",
                 "current_value": f"{total_taps} cliques bio · SEO {med_seo_score:.0f}/100",
-                "benchmark": "Bio 3 blocos + HTTPS + Links UTM / ig.me",
+                "benchmark": "Comment-to-DM (2 passos) + Search Console + Bio GEO",
                 "status": "red" if total_taps == 0 else ("green" if has_https else "amber"),
                 "diagnosis": (
-                    f"{total_taps} cliques na bio em 90d, {ssl_note} e Perfil com "
-                    f"{profile_seo['passed_count']}/{profile_seo['total_checks']} itens de SEO."
+                    f"{total_taps} cliques na bio em 90d (link na bio sofre 80–90% de abandono), "
+                    f"{ssl_note} e Perfil com {profile_seo['passed_count']}/"
+                    f"{profile_seo['total_checks']} itens de SEO/GEO."
                 ),
                 "action": (
-                    "Atualizar Nome/Bio para 3 blocos SEO, garantir link "
-                    "https://pescaicrj.com com UTM e usar links ig.me/m/pesca.icrj?ref= "
-                    "nos Stories."
+                    "Migrar conversão ativa para Comment-to-DM (API oficial, pedindo contato "
+                    "digitado pós-fim do quick-reply em out/2026), conectar Google Search Console "
+                    "e manter https://pescaicrj.com na Bio."
                 ),
             },
             {
                 "id": "boost_and_collab",
-                "objective": "8. Alavancagem Collab & Elegibilidade Ads",
+                "objective": "8. Collabs Aceitas, Elegibilidade Ads & Direitos Musicais",
                 "kpi_label": "Elegíveis Boost vs. Bloqueio MUSIC",
                 "current_value": f"{boost_eligible_cnt} elegíveis · {music_blocked_cnt} c/ MUSIC",
-                "benchmark": "2–4 Collabs/mês | 0 bloqueios MUSIC",
+                "benchmark": "2–4 Collabs/mês (Emplifi) | 0 faixas MUSIC comerciais",
                 "status": "amber" if music_blocked_cnt > 0 else "green",
                 "diagnosis": (
-                    f"{boost_eligible_cnt} posts próprios prontos para impulsionar"
+                    f"{boost_eligible_cnt} posts próprios prontos para Ads/Partnership Ads"
                     + (
                         f", porém {music_blocked_cnt} Reels usam trilha MUSIC (bloqueio comercial)."
                         if music_blocked_cnt > 0
@@ -1322,8 +1508,8 @@ def build_strategy(db_path: Path) -> dict[str, Any]:
                     )
                 ),
                 "action": (
-                    "Institucionalizar 2–4 Collabs/mês (até 5 coautores) e usar apenas áudio "
-                    "original do mar ou Meta Sound Collection."
+                    "Priorizar Collabs aceitas de criadores/equipes, guardar export sem música "
+                    "e usar apenas áudio original ou Meta Sound Collection."
                 ),
             },
         ]
@@ -1355,6 +1541,7 @@ def build_strategy(db_path: Path) -> dict[str, Any]:
 
         return {
             "decision_matrix": decision_matrix,
+            "account_tier_benchmark": account_tier_benchmark,
             "frozen_baseline_90d": compute_frozen_baseline_90d(catalog),
             "profile_seo": profile_seo,
             "caption_seo_summary": {
@@ -1468,6 +1655,7 @@ def build_compliance(db_path: Path) -> dict[str, Any]:
                 "collab_hashtag_alerts": collab_hashtag_alerts,
             },
             "alerts": alerts,
+            "governance_cadence": list(GOVERNANCE_CADENCE_2026),
             "insights_markdown": insights_md,
             "insights_updated_at": insights_updated_at,
         }
